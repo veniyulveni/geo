@@ -46,6 +46,7 @@ import { RiwayatMBKM, Mahasiswa, Dosen } from "../types";
 import { useDebounce, useEscapeClose, useFocusTrap } from "../lib/hooks";
 import { fmt } from "../lib/format";
 import { exportToExcel } from "../lib/exportUtils";
+import { validators, val } from "../lib/validators";
 import { ToastOptions } from "./Toast";
 import { SkeletonTable, SkeletonCard } from "./Skeleton";
 import { useMbkmFormState } from "../hooks/useMbkmFormState";
@@ -343,32 +344,91 @@ export default function MagangTab({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.npm_mahasiswa) {
+    const npmErr = val(validators.npm(form.npm_mahasiswa));
+    if (npmErr) {
       triggerToast?.({
         kind: "error",
         title: "Validasi Gagal",
-        message: "Mahasiswa harus dipilih.",
+        message: npmErr,
+      });
+      return;
+    }
+
+    const semErr = val(
+      validators.requiredText(
+        form.semester,
+        subTab === "magang" ? "Semester" : "Tahun/Periode",
+      ),
+    );
+    if (semErr) {
+      triggerToast?.({
+        kind: "error",
+        title: "Validasi Gagal",
+        message: semErr,
       });
       return;
     }
 
     if (subTab === "magang") {
-      if (!form.tempat_instansi || !form.semester) {
+      const instErr = val(
+        validators.nonNumericText(
+          form.tempat_instansi,
+          "Instansi magang",
+          true,
+        ),
+      );
+      if (instErr) {
         triggerToast?.({
           kind: "error",
           title: "Validasi Gagal",
-          message: "Instansi magang dan semester harus diisi.",
+          message: instErr,
         });
         return;
       }
+      if (form.dosen_pembimbing_lapangan) {
+        const dplErr = val(
+          validators.nonNumericText(
+            form.dosen_pembimbing_lapangan,
+            "Dosen pembimbing lapangan",
+          ),
+        );
+        if (dplErr) {
+          triggerToast?.({
+            kind: "error",
+            title: "Validasi Gagal",
+            message: dplErr,
+          });
+          return;
+        }
+      }
     } else {
-      if (!form.judul_topik_magang || !form.semester) {
+      const judulErr = val(
+        validators.nonNumericText(
+          form.judul_topik_magang || "",
+          "Judul riset",
+          true,
+        ),
+      );
+      if (judulErr) {
         triggerToast?.({
           kind: "error",
           title: "Validasi Gagal",
-          message: "Judul riset dan tahun/periode harus diisi.",
+          message: judulErr,
         });
         return;
+      }
+      if (form.nama_ketua_riset) {
+        const ketuaErr = val(
+          validators.nonNumericText(form.nama_ketua_riset, "Nama ketua riset"),
+        );
+        if (ketuaErr) {
+          triggerToast?.({
+            kind: "error",
+            title: "Validasi Gagal",
+            message: ketuaErr,
+          });
+          return;
+        }
       }
     }
 

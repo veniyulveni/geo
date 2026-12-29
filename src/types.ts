@@ -90,7 +90,7 @@ export interface RiwayatMBKM {
 }
 
 export interface TracerStudy {
-  id_tracer?: string; // UUID PK
+  id?: string; // UUID PK
   npm_mahasiswa: string;
   tahun_lulus: number;
   status_lulusan: "Bekerja" | "Studi Lanjut" | "Wiraswasta" | "Belum Bekerja";

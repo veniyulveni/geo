@@ -355,6 +355,24 @@ export const TracerImporterModal: React.FC<TracerImporterModalProps> = ({
                     Menampilkan hingga 5 sampel
                   </span>
                 </div>
+                {parseResult.rowErrors.length > 0 && (
+                  <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    <p className="font-bold">
+                      {parseResult.rowErrors.length} baris dilewati karena tidak
+                      valid:
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-0.5 pl-4">
+                      {parseResult.rowErrors.slice(0, 5).map((err, i) => (
+                        <li key={i}>{err}</li>
+                      ))}
+                    </ul>
+                    {parseResult.rowErrors.length > 5 && (
+                      <p className="mt-1 text-[11px] text-amber-700">
+                        ... dan {parseResult.rowErrors.length - 5} error lainnya
+                      </p>
+                    )}
+                  </div>
+                )}
                 <div className="overflow-x-auto border border-stone-200 rounded-2xl max-h-56">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-stone-50 border-b border-stone-200 text-stone-600 font-semibold sticky top-0">

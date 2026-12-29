@@ -17,14 +17,29 @@ export function useTracerActions(
 ) {
   const [alumni, setAlumni] = useState<TracerStudy[]>([]);
 
-  const refreshAlumni = useCallback(async () => {
-    try {
-      const data = await academicService.getTracerAlumni();
-      setAlumni(data);
-    } catch (err) {
-      console.error("Gagal memuat alumni:", err);
-    }
-  }, []);
+  const refreshAlumni = useCallback(
+    async (options?: { silent?: boolean }): Promise<boolean> => {
+      try {
+        const data = await academicService.getTracerAlumni();
+        setAlumni(data);
+        return true;
+      } catch (err) {
+        console.error("Gagal memuat alumni:", err);
+        if (!options?.silent) {
+          triggerToast({
+            kind: "error",
+            title: "Gagal Memuat Data Tracer Study",
+            message: errMsg(
+              err,
+              "Terjadi kendala saat membaca data alumni dari server.",
+            ),
+          });
+        }
+        return false;
+      }
+    },
+    [triggerToast],
+  );
 
   const handleSaveAlumni = async (al: TracerStudy) => {
     try {

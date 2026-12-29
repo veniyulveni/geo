@@ -38,16 +38,15 @@ export default function Toast({ toast, onClose }: ToastProps) {
     ) : (
       <AlertCircle className="w-5 h-5" />
     );
-  const borderColor =
+  const toneVar =
     kind === "success"
-      ? "color-mix(in srgb, var(--color-success) 18%, transparent)"
-      : "color-mix(in srgb, var(--color-warning) 18%, transparent)";
-  const bgColor =
-    kind === "success"
-      ? "color-mix(in srgb, var(--color-success) 10%, var(--color-base))"
-      : "color-mix(in srgb, var(--color-warning) 10%, var(--color-base))";
-  const fgColor =
-    kind === "success" ? "var(--color-success)" : "var(--color-warning)";
+      ? "--color-success"
+      : kind === "error"
+        ? "--color-danger"
+        : "--color-warning";
+  const borderColor = `color-mix(in srgb, var(${toneVar}) 18%, transparent)`;
+  const bgColor = `color-mix(in srgb, var(${toneVar}) 10%, var(--color-base))`;
+  const fgColor = `var(${toneVar})`;
 
   return (
     <div

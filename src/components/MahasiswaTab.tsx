@@ -115,6 +115,9 @@ export default function MahasiswaTab({
         validators.tahunLulus(mhsForm.tahun_lulus, mhsForm.angkatan),
       );
     }
+    if (mhsForm.nip_dosen_wali && mhsForm.nip_dosen_wali.trim() !== "") {
+      errs.nip_dosen_wali = val(validators.nip(mhsForm.nip_dosen_wali));
+    }
     // Bersihkan nilai undefined
     for (const k in errs) if (errs[k] === undefined) delete errs[k];
     setErrors(errs);

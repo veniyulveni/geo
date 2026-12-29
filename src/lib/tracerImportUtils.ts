@@ -1,6 +1,7 @@
 // Integrasi dan normalisasi kolom hasil parse Tracer Study Pusat ke skema GEO INFO.
 
 import { TracerStudy } from "../types";
+import { validators, val } from "./validators";
 
 // ── Column Alias Map ────────────────────────────────
 // Maps various user-facing column names to the canonical DB field name.
@@ -355,33 +356,47 @@ export function validateAndNormalizeRows(
 
     // Step 2: Parse & validate npm_mahasiswa
     const npm = String(mapped["npm_mahasiswa"] || "").trim();
-    if (!npm) {
-      errors.push("NPM kosong");
+    const npmErr = val(validators.npm(npm));
+    if (npmErr) {
+      errors.push(`npm_mahasiswa: ${npmErr}`);
     }
 
     // Step 3: Parse tahun_lulus
-    const tahunRaw = Number(mapped["tahun_lulus"]);
+    const tahunRawStr = String(mapped["tahun_lulus"] ?? "").trim();
+    const tahunErr = val(validators.tahun(tahunRawStr, "Tahun lulus", 1990));
     let tahun_lulus = new Date().getFullYear();
-    if (!isNaN(tahunRaw) && tahunRaw >= 1990 && tahunRaw <= 2100) {
-      tahun_lulus = tahunRaw;
-    } else if (
-      mapped["tahun_lulus"] != null &&
-      String(mapped["tahun_lulus"]).trim() !== ""
-    ) {
-      warnings.push(
-        `Tahun lulus "${mapped["tahun_lulus"]}" tidak valid, digunakan tahun sekarang`,
-      );
+    if (!tahunErr) {
+      tahun_lulus = Number(tahunRawStr);
+    } else {
+      errors.push(`tahun_lulus: ${tahunErr}`);
     }
 
     // Step 4: Normalize status
     const statusResult = normalizeStatus(mapped["status_lulusan"]);
     if (!statusResult.value) {
-      errors.push(statusResult.warning || "Status lulusan tidak valid");
+      errors.push(
+        `status_lulusan: ${statusResult.warning || "Status lulusan tidak valid"}`,
+      );
     }
     if (statusResult.warning && statusResult.value) {
       warnings.push(statusResult.warning);
     }
     const status_lulusan = statusResult.value || "Bekerja";
+
+    // Step 4b: Tolak angka murni pada kolom teks instansi/kampus/usaha
+    const instansiStr = String(mapped["instansi_pekerjaan"] || "").trim();
+    const univStr = String(mapped["universitas_tujuan"] || "").trim();
+    const usahaStr = String(mapped["bidang_usaha"] || "").trim();
+    const instErr = val(
+      validators.nonNumericText(instansiStr, "Instansi pekerjaan"),
+    );
+    if (instErr) errors.push(`instansi_pekerjaan: ${instErr}`);
+    const univErr = val(
+      validators.nonNumericText(univStr, "Universitas tujuan"),
+    );
+    if (univErr) errors.push(`universitas_tujuan: ${univErr}`);
+    const usahaErr = val(validators.nonNumericText(usahaStr, "Bidang usaha"));
+    if (usahaErr) errors.push(`bidang_usaha: ${usahaErr}`);
 
     // Step 5: Parse masa_tunggu
     const tungguResult = parseMasaTunggu(mapped["masa_tunggu_bulan"]);

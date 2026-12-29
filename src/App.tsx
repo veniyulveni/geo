@@ -161,11 +161,21 @@ export default function App() {
   }, []);
 
   // Hooks per-entitas
-  const refreshRefs = useRef({
+  const refreshRefs = useRef<{
+    refreshPrestasi: () => Promise<boolean | void>;
+    refreshMbkm: () => Promise<boolean | void>;
+    refreshAlumni: () => Promise<boolean | void>;
+  }>({
     refreshPrestasi: async () => {},
     refreshMbkm: async () => {},
     refreshAlumni: async () => {},
   });
+  const relatedCountsRef = useRef((_npm: string) => ({
+    prestasi: 0,
+    anggota: 0,
+    mbkm: 0,
+    tracer: 0,
+  }));
 
   const {
     mahasiswa,
@@ -173,13 +183,18 @@ export default function App() {
     handleSaveMahasiswa,
     handleBulkImportMahasiswa,
     handleDeleteMahasiswa,
-  } = useMahasiswaActions(triggerToast, setConfirmAction, async () => {
-    await Promise.all([
-      refreshRefs.current.refreshPrestasi(),
-      refreshRefs.current.refreshMbkm(),
-      refreshRefs.current.refreshAlumni(),
-    ]);
-  });
+  } = useMahasiswaActions(
+    triggerToast,
+    setConfirmAction,
+    async () => {
+      await Promise.all([
+        refreshRefs.current.refreshPrestasi(),
+        refreshRefs.current.refreshMbkm(),
+        refreshRefs.current.refreshAlumni(),
+      ]);
+    },
+    (npm) => relatedCountsRef.current(npm),
+  );
 
   const {
     dosen,
@@ -231,7 +246,30 @@ export default function App() {
 
   useEffect(() => {
     refreshRefs.current = { refreshPrestasi, refreshMbkm, refreshAlumni };
-  }, [refreshPrestasi, refreshMbkm, refreshAlumni]);
+    relatedCountsRef.current = (npm: string) => {
+      const mhsPrestasiIds = new Set(
+        prestasi
+          .filter((p) => p.npm_mahasiswa === npm && p.id_prestasi)
+          .map((p) => p.id_prestasi as string),
+      );
+      return {
+        prestasi: prestasi.filter((p) => p.npm_mahasiswa === npm).length,
+        anggota: anggotaPrestasi.filter((a) =>
+          mhsPrestasiIds.has(a.id_prestasi),
+        ).length,
+        mbkm: mbkm.filter((m) => m.npm_mahasiswa === npm).length,
+        tracer: alumni.filter((t) => t.npm_mahasiswa === npm).length,
+      };
+    };
+  }, [
+    refreshPrestasi,
+    refreshMbkm,
+    refreshAlumni,
+    prestasi,
+    anggotaPrestasi,
+    mbkm,
+    alumni,
+  ]);
 
   // Loading State
   const [initialLoading, setInitialLoading] = useState(true);
@@ -243,14 +281,32 @@ export default function App() {
         setIsRefreshing(true);
       }
       try {
-        await Promise.all([
-          refreshDosen(),
-          refreshMahasiswa(),
-          refreshPrestasi(),
-          refreshAnggota(),
-          refreshAlumni(),
-          refreshMbkm(),
-        ]);
+        const [dosenOk, mahasiswaOk, prestasiOk, anggotaOk, alumniOk, mbkmOk] =
+          await Promise.all([
+            refreshDosen({ silent: true }),
+            refreshMahasiswa({ silent: true }),
+            refreshPrestasi({ silent: true }),
+            refreshAnggota({ silent: true }),
+            refreshAlumni({ silent: true }),
+            refreshMbkm({ silent: true }),
+          ]);
+        const failedLabels = [
+          { label: "Dosen", ok: dosenOk },
+          { label: "Mahasiswa", ok: mahasiswaOk },
+          { label: "Prestasi", ok: prestasiOk },
+          { label: "Anggota Prestasi", ok: anggotaOk },
+          { label: "Tracer Study", ok: alumniOk },
+          { label: "Magang/MBKM", ok: mbkmOk },
+        ]
+          .filter((r) => !r.ok)
+          .map((r) => r.label);
+        if (failedLabels.length > 0) {
+          triggerToast({
+            kind: "error",
+            title: "Sebagian data gagal dimuat",
+            message: `Tidak dapat memuat: ${failedLabels.join(", ")}. Periksa koneksi lalu coba muat ulang.`,
+          });
+        }
       } finally {
         if (isManual) {
           setIsRefreshing(false);
@@ -264,6 +320,7 @@ export default function App() {
       refreshAnggota,
       refreshAlumni,
       refreshMbkm,
+      triggerToast,
     ],
   );
 

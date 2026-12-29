@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Activity, Search, RefreshCw, Eye, X, Copy, Check } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { SkeletonTable } from "./Skeleton";
@@ -7,7 +7,7 @@ import StatusChip from "./StatusChip";
 import Pagination from "./Pagination";
 import { ToastOptions } from "./Toast";
 import { errMsg } from "../lib/format";
-import { useEscapeClose } from "../lib/hooks";
+import { useEscapeClose, useFocusTrap } from "../lib/hooks";
 
 interface AuditLog {
   id: string;
@@ -38,8 +38,10 @@ export default function AuditTab({
   const [isLoadingLogs, setIsLoadingLogs] = useState(false);
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [copied, setCopied] = useState(false);
+  const detailModalRef = useRef<HTMLDivElement>(null);
 
   useEscapeClose(Boolean(selectedLog), () => setSelectedLog(null));
+  useFocusTrap(Boolean(selectedLog), detailModalRef);
 
   useEffect(() => {
     let ignore = false;
@@ -267,11 +269,24 @@ export default function AuditTab({
       </div>
 
       {selectedLog && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] flex flex-col animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 backdrop-blur-xs"
+          onClick={() => setSelectedLog(null)}
+        >
+          <div
+            ref={detailModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="audit-detail-title"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] flex flex-col animate-in fade-in zoom-in-95 duration-150"
+          >
             <div className="flex items-start justify-between border-b border-gray-100 pb-3">
               <div>
-                <h3 className="font-display font-bold text-base text-[var(--color-text-main)] flex items-center gap-2">
+                <h3
+                  id="audit-detail-title"
+                  className="font-display font-bold text-base text-[var(--color-text-main)] flex items-center gap-2"
+                >
                   <Activity className="w-4 h-4 text-[var(--color-primary)]" />
                   Detail Log Aktivitas
                 </h3>

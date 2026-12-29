@@ -78,12 +78,12 @@ export function useFocusTrap(
     };
 
     const focusables = getFocusables();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     if (focusables.length > 0) {
       // Tunggu hingga render DOM stabil sebelum focus
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         focusables[0]?.focus();
       }, 50);
-      return () => clearTimeout(timer);
     }
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -109,6 +109,7 @@ export function useFocusTrap(
 
     container.addEventListener("keydown", handleKeyDown);
     return () => {
+      if (timer !== undefined) clearTimeout(timer);
       container.removeEventListener("keydown", handleKeyDown);
       previouslyFocused?.focus?.();
     };

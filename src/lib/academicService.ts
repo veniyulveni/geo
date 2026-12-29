@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS public.mahasiswa (
 
 CREATE TABLE IF NOT EXISTS public.prestasi (
   id_prestasi UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  npm_mahasiswa VARCHAR,
+  npm_mahasiswa VARCHAR REFERENCES public.mahasiswa(npm) ON DELETE CASCADE,
   nama_mahasiswa VARCHAR,
   nama_kompetisi VARCHAR NOT NULL,
   tingkat VARCHAR,
@@ -77,8 +77,8 @@ CREATE TABLE IF NOT EXISTS public.riwayat_mbkm (
 );
 
 CREATE TABLE IF NOT EXISTS public.tracer_study (
-  id_tracer UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  npm_mahasiswa TEXT NOT NULL REFERENCES public.mahasiswa(npm) ON DELETE CASCADE,
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  npm_mahasiswa TEXT NOT NULL REFERENCES public.mahasiswa(npm),
   tahun_lulus INTEGER NOT NULL,
   status_lulusan TEXT NOT NULL,
   masa_tunggu_bulan INTEGER DEFAULT 0,
@@ -178,11 +178,36 @@ async function chunkedUpsert<T extends object>(
   }
 }
 
+export async function fetchAllRows<T>(
+  table: string,
+  select: string,
+  orderBy: string[],
+  pageSize: number = 1000,
+): Promise<T[]> {
+  const allRows: T[] = [];
+  let from = 0;
+
+  while (true) {
+    let query = supabase.from(table).select(select);
+    for (const col of orderBy) {
+      query = query.order(col, { ascending: true });
+    }
+    const { data, error } = await query.range(from, from + pageSize - 1);
+    if (error) throw new Error(error.message);
+    if (!data || data.length === 0) break;
+
+    allRows.push(...(data as T[]));
+    from += data.length;
+  }
+
+  return allRows;
+}
+
 export const academicService = {
   // Audit log
   async logAuditChange(
     entitas: string,
-    aksi: "insert" | "update" | "delete",
+    aksi: "insert" | "update" | "delete" | "replace" | "bulk_import",
     entitasId: string,
     payload?: unknown,
   ): Promise<void> {
@@ -203,12 +228,7 @@ export const academicService = {
 
   // Entitas dosen
   async getDosen(): Promise<Dosen[]> {
-    const { data, error } = await supabase
-      .from("dosen")
-      .select("*")
-      .order("nama", { ascending: true });
-    if (error) throw new Error(error.message);
-    return data as Dosen[];
+    return fetchAllRows<Dosen>("dosen", "*", ["nama", "nip"]);
   },
 
   async saveDosen(dosen: Dosen): Promise<void> {
@@ -231,29 +251,19 @@ export const academicService = {
   async _isNewRow(table: string, col: string, value: string): Promise<boolean> {
     const { count, error } = await supabase
       .from(table)
-      .select("!", { count: "exact", head: true })
+      .select(col, { count: "exact", head: true })
       .eq(col, value);
-    if (error) return false;
+    if (error) {
+      console.warn(
+        `Gagal memeriksa eksistensi baris (${table}.${col}=${value}):`,
+        error.message,
+      );
+      return false;
+    }
     return count === 0;
   },
 
   async deleteDosen(nip: string): Promise<void> {
-    try {
-      const { error: updateError } = await supabase
-        .from("mahasiswa")
-        .update({ nip_dosen_wali: null })
-        .eq("nip_dosen_wali", nip);
-      if (updateError)
-        console.warn(
-          "Supabase error updating related students' nip_dosen_wali:",
-          updateError,
-        );
-    } catch (err) {
-      console.warn(
-        "Could not update related students in Supabase, proceeding with deletion:",
-        err,
-      );
-    }
     const { error } = await supabase.from("dosen").delete().eq("nip", nip);
     if (error) throw new Error(error.message);
     await this.logAuditChange("dosen", "delete", nip, { nip });
@@ -268,12 +278,7 @@ export const academicService = {
 
   // Entitas mahasiswa
   async getMahasiswa(): Promise<Mahasiswa[]> {
-    const { data, error } = await supabase
-      .from("mahasiswa")
-      .select("*")
-      .order("npm", { ascending: true });
-    if (error) throw new Error(error.message);
-    return data as Mahasiswa[];
+    return fetchAllRows<Mahasiswa>("mahasiswa", "*", ["npm"]);
   },
 
   async saveMahasiswa(mhs: Mahasiswa): Promise<void> {
@@ -298,39 +303,16 @@ export const academicService = {
   },
 
   async deleteMahasiswa(npm: string): Promise<void> {
-    try {
-      const { error: err1 } = await supabase
-        .from("prestasi")
-        .delete()
-        .eq("npm_mahasiswa", npm);
-      if (err1) console.warn("Supabase error deleting related prestasi:", err1);
-      const { error: err2 } = await supabase
-        .from("riwayat_mbkm")
-        .delete()
-        .eq("npm_mahasiswa", npm);
-      if (err2) console.warn("Supabase error deleting related MBKM:", err2);
-      const { error: err3 } = await supabase
-        .from("tracer_study")
-        .delete()
-        .eq("npm_mahasiswa", npm);
-      if (err3)
-        console.warn("Supabase error deleting related tracer study:", err3);
-    } catch (err) {
-      console.warn(
-        "Could not clean up dependent rows in Supabase, proceeding with deletion:",
-        err,
-      );
+    const { error } = await supabase.rpc("delete_mahasiswa", { p_npm: npm });
+    if (error) {
+      throw new Error(`Gagal menghapus mahasiswa (${npm}): ${error.message}`);
     }
-    const { error } = await supabase.from("mahasiswa").delete().eq("npm", npm);
-    if (error) throw new Error(error.message);
     await this.logAuditChange("mahasiswa", "delete", npm, { npm });
   },
 
   // Entitas prestasi
   async getPrestasi(): Promise<Prestasi[]> {
-    const { data, error } = await supabase.from("prestasi").select("*");
-    if (error) throw new Error(error.message);
-    return data as Prestasi[];
+    return fetchAllRows<Prestasi>("prestasi", "*", ["id_prestasi"]);
   },
 
   async savePrestasi(pres: Prestasi): Promise<void> {
@@ -371,9 +353,9 @@ export const academicService = {
 
   // Entitas anggota prestasi
   async getAnggotaPrestasi(): Promise<AnggotaPrestasi[]> {
-    const { data, error } = await supabase.from("anggota_prestasi").select("*");
-    if (error) throw new Error(error.message);
-    return data as AnggotaPrestasi[];
+    return fetchAllRows<AnggotaPrestasi>("anggota_prestasi", "*", [
+      "id_anggota",
+    ]);
   },
 
   async saveAnggotaPrestasi(anggota: AnggotaPrestasi): Promise<void> {
@@ -402,17 +384,12 @@ export const academicService = {
     id_prestasi: string,
     anggota: AnggotaPrestasi[],
   ): Promise<void> {
-    const { error: delError } = await supabase
-      .from("anggota_prestasi")
-      .delete()
-      .eq("id_prestasi", id_prestasi);
-    if (delError) throw new Error(delError.message);
-    if (anggota.length > 0) {
-      const { error: insError } = await supabase
-        .from("anggota_prestasi")
-        .insert(anggota.map(({ id_anggota, ...rest }) => rest));
-      if (insError) throw new Error(insError.message);
-    }
+    const payload = anggota.map(({ id_anggota: _id, ...rest }) => rest);
+    const { error } = await supabase.rpc("replace_anggota_prestasi", {
+      p_id_prestasi: id_prestasi,
+      p_anggota: payload,
+    });
+    if (error) throw new Error(error.message);
     await this.logAuditChange("anggota_prestasi", "replace", id_prestasi, {
       count: anggota.length,
       id_prestasi,
@@ -421,8 +398,9 @@ export const academicService = {
 
   // Entitas MBKM & riset dosen
   async getMBKM(): Promise<RiwayatMBKM[]> {
-    const { data, error } = await supabase.from("riwayat_mbkm").select("*");
-    if (error) throw new Error(error.message);
+    const data = await fetchAllRows<RiwayatMBKM>("riwayat_mbkm", "*", [
+      "id_mbkm",
+    ]);
     if (!data || !Array.isArray(data)) return [];
     const KETERLIBATAN_PREFIXES = [
       "Dengan dosen tetap dari perguruan tinggi homebase",
@@ -495,21 +473,54 @@ export const academicService = {
 
   // Entitas tracer alumni
   async getTracerAlumni(): Promise<TracerStudy[]> {
-    const { data, error } = await supabase.from("tracer_study").select("*");
-    if (error) throw new Error(error.message);
-    return data as TracerStudy[];
+    return fetchAllRows<TracerStudy>("tracer_study", "*", ["id"]);
   },
 
   async saveTracerAlumni(alumni: TracerStudy): Promise<void> {
+    if (alumni.id) {
+      const { id, ...payload } = alumni;
+      const { error } = await supabase
+        .from("tracer_study")
+        .update(payload)
+        .eq("id", id);
+      if (error) {
+        const isUniqueViolation =
+          error.code === "23505" ||
+          /duplicate key|unique constraint/i.test(error.message);
+        if (isUniqueViolation) {
+          throw new Error(
+            `Data tracer untuk NPM ${payload.npm_mahasiswa} pada tahun lulus ${payload.tahun_lulus} sudah ada.`,
+          );
+        }
+        throw new Error(error.message);
+      }
+      await this.logAuditChange("tracer_study", "update", id, payload);
+      return;
+    }
+
+    const { id: _id, ...payload } = alumni;
+    const { count, error: checkErr } = await supabase
+      .from("tracer_study")
+      .select("id", { count: "exact", head: true })
+      .eq("npm_mahasiswa", payload.npm_mahasiswa)
+      .eq("tahun_lulus", payload.tahun_lulus);
+    if (checkErr) {
+      console.warn(
+        `Gagal memeriksa eksistensi tracer (${payload.npm_mahasiswa}|${payload.tahun_lulus}):`,
+        checkErr.message,
+      );
+    }
+    const isNew = checkErr ? true : count === 0;
+
     const { error } = await supabase
       .from("tracer_study")
-      .upsert(alumni, { onConflict: "npm_mahasiswa, tahun_lulus" });
+      .upsert(payload, { onConflict: "npm_mahasiswa, tahun_lulus" });
     if (error) throw new Error(error.message);
     await this.logAuditChange(
       "tracer_study",
-      alumni.id_tracer ? "update" : "insert",
-      alumni.id_tracer || `${alumni.npm_mahasiswa}|${alumni.tahun_lulus}`,
-      alumni,
+      isNew ? "insert" : "update",
+      `${payload.npm_mahasiswa}|${payload.tahun_lulus}`,
+      payload,
     );
   },
 
@@ -517,7 +528,7 @@ export const academicService = {
     const cleanList = records.map((rec) => {
       const clean: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(rec)) {
-        if (v !== undefined) clean[k] = v;
+        if (k !== "id" && v !== undefined) clean[k] = v;
       }
       return clean;
     });
@@ -542,10 +553,15 @@ export const academicService = {
     let missingMahasiswa: Mahasiswa[] = [];
 
     if (npms.length > 0) {
-      const { data: existingMhs } = await supabase
+      const { data: existingMhs, error: existErr } = await supabase
         .from("mahasiswa")
         .select("npm")
         .in("npm", npms);
+      if (existErr) {
+        throw new Error(
+          `Gagal memeriksa data mahasiswa yang sudah terdaftar: ${existErr.message}`,
+        );
+      }
 
       const existingSet = new Set(
         (existingMhs || []).map((m: { npm: string }) => m.npm),
@@ -559,16 +575,18 @@ export const academicService = {
         .from("mahasiswa")
         .upsert(missingMahasiswa, { onConflict: "npm" });
       if (mhsErr) {
-        console.warn("Auto-register mahasiswa warning:", mhsErr.message);
+        throw new Error(
+          `Gagal mendaftarkan ${missingMahasiswa.length} mahasiswa baru ke data induk: ${mhsErr.message}`,
+        );
       }
     }
 
-    // 3. Upsert tracer study — bersihkan field undefined agar tidak error schema cache
+    // 3. Upsert tracer study — bersihkan id dan field undefined agar tidak bentrok/error schema cache
     if (tracerList.length > 0) {
       const cleanList = tracerList.map((rec) => {
         const clean: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(rec)) {
-          if (v !== undefined) clean[k] = v;
+          if (k !== "id" && v !== undefined) clean[k] = v;
         }
         return clean;
       });
@@ -594,14 +612,11 @@ export const academicService = {
     };
   },
 
-  async deleteTracerAlumni(id_tracer: string): Promise<void> {
-    const { error } = await supabase
-      .from("tracer_study")
-      .delete()
-      .eq("id_tracer", id_tracer);
+  async deleteTracerAlumni(id: string): Promise<void> {
+    const { error } = await supabase.from("tracer_study").delete().eq("id", id);
     if (error) throw new Error(error.message);
-    await this.logAuditChange("tracer_study", "delete", id_tracer, {
-      id_tracer,
+    await this.logAuditChange("tracer_study", "delete", id, {
+      id,
     });
   },
 };

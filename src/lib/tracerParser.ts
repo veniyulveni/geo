@@ -2,6 +2,7 @@
 // Mendukung file: .xlsx, .xls, .csv, dan XML Spreadsheet 2003.
 
 import { Mahasiswa, TracerStudy } from "../types";
+import { validators, val, formatImportRowError } from "./validators";
 
 export interface TracerParseResult {
   totalRowsInFile: number;
@@ -9,6 +10,7 @@ export interface TracerParseResult {
   otherMajorsSkipped: number;
   mahasiswaList: Mahasiswa[];
   tracerList: TracerStudy[];
+  rowErrors: string[];
   breakdown: {
     bekerja: number;
     studiLanjut: number;
@@ -302,6 +304,7 @@ export async function parseTracerFile(
 
   const mahasiswaMap = new Map<string, Mahasiswa>();
   const tracerList: TracerStudy[] = [];
+  const rowErrors: string[] = [];
 
   let otherMajorsSkipped = 0;
   let geofisikaFound = 0;
@@ -319,7 +322,19 @@ export async function parseTracerFile(
     if (!Array.isArray(row) || row.length === 0) continue;
 
     const nim = cleanVal(row[colNIM]);
-    if (!nim || nim.length < 5) continue; // baris kosong atau bukan NIM
+    if (!nim) continue; // baris kosong
+    const fileRowNum = r + 1;
+    const npmErr = val(validators.npm(nim));
+    if (npmErr) {
+      rowErrors.push(
+        formatImportRowError({
+          rowIndex: fileRowNum,
+          field: "NPM",
+          message: npmErr,
+        }),
+      );
+      continue;
+    }
 
     const nama = colNama !== -1 ? cleanVal(row[colNama]) : "";
     const prodi = colProdi !== -1 ? cleanVal(row[colProdi]) : "";
@@ -334,6 +349,39 @@ export async function parseTracerFile(
       continue;
     }
 
+    const rawTahunLulus =
+      colTahunLulus !== -1 ? cleanVal(row[colTahunLulus]) : "";
+    let tahunLulus = colTahunLulus !== -1 ? parseInt(rawTahunLulus, 10) : NaN;
+    if (isNaN(tahunLulus) || tahunLulus < 1990) {
+      if (colTahunLulus !== -1 && rawTahunLulus !== "") {
+        rowErrors.push(
+          formatImportRowError({
+            rowIndex: fileRowNum,
+            field: "Tahun Lulus",
+            message: `Nilai "${rawTahunLulus}" bukan tahun valid.`,
+          }),
+        );
+        continue;
+      }
+      tahunLulus = new Date().getFullYear();
+    }
+
+    const rawInstansi =
+      colPerusahaan !== -1 ? cleanVal(row[colPerusahaan]) : "";
+    const instansiErr = val(
+      validators.nonNumericText(rawInstansi, "Instansi pekerjaan"),
+    );
+    if (instansiErr) {
+      rowErrors.push(
+        formatImportRowError({
+          rowIndex: fileRowNum,
+          field: "Instansi",
+          message: instansiErr,
+        }),
+      );
+      continue;
+    }
+
     geofisikaFound++;
 
     // Hitung Angkatan dan Tahun Lulus
@@ -345,12 +393,6 @@ export async function parseTracerFile(
       tahunMasuk = matchYear
         ? 2000 + parseInt(matchYear[1], 10)
         : new Date().getFullYear() - 4;
-    }
-
-    let tahunLulus =
-      colTahunLulus !== -1 ? parseInt(cleanVal(row[colTahunLulus]), 10) : NaN;
-    if (isNaN(tahunLulus) || tahunLulus < 1990) {
-      tahunLulus = new Date().getFullYear();
     }
 
     // Ekstrak Data Mahasiswa untuk Auto-Register
@@ -465,7 +507,7 @@ export async function parseTracerFile(
     }
 
     // 9. Normalisasi Instansi & Jabatan
-    const instansi = colPerusahaan !== -1 ? cleanVal(row[colPerusahaan]) : "";
+    const instansi = rawInstansi;
     let jabatan = colJabatan !== -1 ? cleanVal(row[colJabatan]) : "";
     if (!jabatan && colJabatanWira !== -1) {
       jabatan = cleanVal(row[colJabatanWira]);
@@ -523,6 +565,7 @@ export async function parseTracerFile(
     otherMajorsSkipped,
     mahasiswaList: Array.from(mahasiswaMap.values()),
     tracerList,
+    rowErrors,
     breakdown,
   };
 }

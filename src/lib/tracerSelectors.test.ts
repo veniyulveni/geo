@@ -8,6 +8,7 @@ import {
   computeCohortAlumni,
   computeUntrackedAlumni,
   filterAlumniByQuery,
+  getTracerMainLabel,
 } from "./tracerSelectors";
 import type { Mahasiswa, TracerStudy } from "../types";
 
@@ -108,5 +109,45 @@ describe("filterAlumniByQuery", () => {
     expect(filterAlumniByQuery(alumni, mahasiswa, "geo")).toHaveLength(1);
     expect(filterAlumniByQuery(alumni, mahasiswa, "001")).toHaveLength(1);
     expect(filterAlumniByQuery(alumni, mahasiswa, "")).toHaveLength(2);
+  });
+});
+
+describe("getTracerMainLabel", () => {
+  it("menampilkan label ringkas sesuai status dan tidak menampilkan 'bln tanpa kerja'", () => {
+    expect(
+      getTracerMainLabel({
+        npm_mahasiswa: "001",
+        tahun_lulus: 2024,
+        status_lulusan: "Bekerja",
+        masa_tunggu_bulan: 2,
+        instansi_pekerjaan: "PT GEO",
+      }),
+    ).toBe("PT GEO");
+    expect(
+      getTracerMainLabel({
+        npm_mahasiswa: "002",
+        tahun_lulus: 2024,
+        status_lulusan: "Studi Lanjut",
+        masa_tunggu_bulan: 3,
+        universitas_tujuan: "ITB",
+      }),
+    ).toBe("ITB");
+    expect(
+      getTracerMainLabel({
+        npm_mahasiswa: "003",
+        tahun_lulus: 2024,
+        status_lulusan: "Wiraswasta",
+        masa_tunggu_bulan: 1,
+        bidang_usaha: "Survei Geofisika",
+      }),
+    ).toBe("Survei Geofisika");
+    expect(
+      getTracerMainLabel({
+        npm_mahasiswa: "004",
+        tahun_lulus: 2024,
+        status_lulusan: "Belum Bekerja",
+        masa_tunggu_bulan: 0,
+      }),
+    ).toBe("Belum bekerja");
   });
 });

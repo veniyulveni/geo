@@ -67,11 +67,13 @@ import {
   computeCohortLulusanMahasiswa,
   computeCohortAlumni,
   computeUntrackedAlumni,
+  getTracerMainLabel,
 } from "../lib/tracerSelectors";
 import { getMahasiswaTahunLulus as getMahasiswaTahunLulusCore } from "../lib/tracerSelectors";
 import { fmt } from "../lib/format";
 import { renderDonutLabel } from "../lib/chartUtils";
 import { exportToExcel } from "../lib/exportUtils";
+import { validators, val, formatImportRowError } from "../lib/validators";
 import { ToastOptions } from "./Toast";
 import { SkeletonTable, SkeletonCard, SkeletonChart } from "./Skeleton";
 import TracerFormModal, { TINGKAT_OPTIONS } from "./TracerFormModal";
@@ -484,17 +486,59 @@ export default function TracerTab({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.npm_mahasiswa) {
+    const npmErr = val(validators.npm(form.npm_mahasiswa));
+    if (npmErr) {
       triggerToast?.({
         kind: "error",
         title: "Validasi Gagal",
-        message: "Pilih mahasiswa lulusan terlebih dahulu.",
+        message: npmErr,
+      });
+      return;
+    }
+
+    const tahunErr = val(validators.tahun(form.tahun_lulus, "Tahun lulus"));
+    if (tahunErr) {
+      triggerToast?.({
+        kind: "error",
+        title: "Validasi Gagal",
+        message: tahunErr,
+      });
+      return;
+    }
+
+    const failedText =
+      (form.status_lulusan === "Bekerja"
+        ? val(
+            validators.nonNumericText(
+              form.instansi_pekerjaan || "",
+              "Instansi pekerjaan",
+            ),
+          )
+        : undefined) ||
+      (form.status_lulusan === "Studi Lanjut"
+        ? val(
+            validators.nonNumericText(
+              form.universitas_tujuan || "",
+              "Universitas tujuan",
+            ),
+          )
+        : undefined) ||
+      (form.status_lulusan === "Wiraswasta"
+        ? val(
+            validators.nonNumericText(form.bidang_usaha || "", "Bidang usaha"),
+          )
+        : undefined);
+    if (failedText) {
+      triggerToast?.({
+        kind: "error",
+        title: "Validasi Gagal",
+        message: failedText,
       });
       return;
     }
 
     const data: TracerStudy = editingAlumni
-      ? { ...form, id_tracer: editingAlumni.id_tracer }
+      ? { ...form, id: editingAlumni.id }
       : form;
 
     setIsSubmitting(true);
@@ -518,14 +562,37 @@ export default function TracerTab({
     const validRows = validated
       .filter((v) => v.isValid && v.row.npm_mahasiswa)
       .map((v) => v.row);
+    const invalidErrors = validated
+      .filter((v) => !v.isValid)
+      .flatMap((v) =>
+        v.errors.map((err) =>
+          formatImportRowError({
+            rowIndex: v.rowIndex,
+            field: err.includes(":") ? err.split(":")[0].trim() : "data",
+            message: err.includes(":")
+              ? err.split(":").slice(1).join(":").trim()
+              : err,
+          }),
+        ),
+      );
 
     if (validRows.length === 0) {
+      const sample = invalidErrors.slice(0, 3).join("; ");
       throw new Error(
-        "Tidak ada baris data valid yang memiliki NPM dan status lulusan.",
+        sample
+          ? `Tidak ada baris data valid. ${sample}`
+          : "Tidak ada baris data valid yang memiliki NPM dan status lulusan.",
       );
     }
 
     await onBulkImportAlumni(validRows);
+    if (invalidErrors.length > 0) {
+      triggerToast?.({
+        kind: "warning",
+        title: `${invalidErrors.length} error baris dilewati`,
+        message: invalidErrors.slice(0, 3).join(" | "),
+      });
+    }
     setShowImport(false);
   };
 
@@ -696,19 +763,12 @@ export default function TracerTab({
     if (a.status_lulusan === "Belum Bekerja") {
       items.push({
         icon: <Clock className="w-3.5 h-3.5 shrink-0" />,
-        label: "Masa Tunggu",
-        value: masaTungguBadge(a.masa_tunggu_bulan),
+        label: "Status",
+        value: getTracerMainLabel(a),
       });
     }
 
     return items;
-  };
-
-  const getMainLabel = (a: TracerStudy): string => {
-    if (a.status_lulusan === "Bekerja") return a.instansi_pekerjaan || "-";
-    if (a.status_lulusan === "Studi Lanjut") return a.universitas_tujuan || "-";
-    if (a.status_lulusan === "Wiraswasta") return a.bidang_usaha || "-";
-    return `${a.masa_tunggu_bulan} bln tanpa kerja`;
   };
 
   return (
@@ -1281,14 +1341,14 @@ export default function TracerTab({
                         const mhs = mahasiswa.find(
                           (m) => m.npm === a.npm_mahasiswa,
                         );
-                        const isExpanded = expandedId === a.id_tracer;
+                        const isExpanded = expandedId === a.id;
                         const details = detailItems(a);
 
                         return (
-                          <React.Fragment key={a.id_tracer || a.npm_mahasiswa}>
+                          <React.Fragment key={a.id || a.npm_mahasiswa}>
                             <tr
                               className={`hover:bg-gray-50/50 transition cursor-pointer ${isExpanded ? "bg-[var(--color-primary)]/5" : ""}`}
-                              onClick={() => toggleExpand(a.id_tracer)}
+                              onClick={() => toggleExpand(a.id)}
                             >
                               <td className="p-4 pl-6 text-xs text-[var(--color-text-main)]/40 font-mono">
                                 {(safePage - 1) * ROWS_PER_PAGE + idx + 1}
@@ -1322,7 +1382,7 @@ export default function TracerTab({
                               </td>
                               <td className="p-4">
                                 <span className="text-[var(--color-text-main)]/80 max-w-xs truncate block font-medium">
-                                  {getMainLabel(a)}
+                                  {getTracerMainLabel(a)}
                                 </span>
                               </td>
                               <td className="p-4 pr-6 text-center">
@@ -1332,7 +1392,7 @@ export default function TracerTab({
                                   }
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    toggleExpand(a.id_tracer);
+                                    toggleExpand(a.id);
                                   }}
                                   icon={
                                     isExpanded ? (
@@ -1380,8 +1440,7 @@ export default function TracerTab({
                                       <button
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          if (a.id_tracer)
-                                            onDeleteAlumni(a.id_tracer);
+                                          if (a.id) onDeleteAlumni(a.id);
                                         }}
                                         className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 hover:border-rose-200 transition cursor-pointer"
                                       >

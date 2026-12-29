@@ -2,6 +2,7 @@ import { useState, useCallback } from "react";
 import { academicService } from "../lib/academicService";
 import { RiwayatMBKM, JenisKegiatan, Dosen, Mahasiswa } from "../types";
 import { errMsg } from "../lib/format";
+import { validators, val, formatImportRowError } from "../lib/validators";
 import { ToastOptions } from "../components/Toast";
 
 export function useMagangActions(
@@ -16,26 +17,33 @@ export function useMagangActions(
     } | null,
   ) => void,
   mahasiswa?: Mahasiswa[],
-  refreshMahasiswa?: () => Promise<void>,
+  refreshMahasiswa?: () => Promise<boolean | void>,
 ) {
   const [mbkm, setMbkm] = useState<RiwayatMBKM[]>([]);
 
-  const refreshMbkm = useCallback(async () => {
-    try {
-      const data = await academicService.getMBKM();
-      setMbkm(data || []);
-    } catch (err) {
-      console.error("[MBKM Error] Gagal memuat MBKM:", err);
-      triggerToast({
-        kind: "error",
-        title: "Gagal Memuat Data Magang/MBKM",
-        message: errMsg(
-          err,
-          "Terjadi kendala saat membaca data kegiatan luar prodi dari server.",
-        ),
-      });
-    }
-  }, [triggerToast]);
+  const refreshMbkm = useCallback(
+    async (options?: { silent?: boolean }): Promise<boolean> => {
+      try {
+        const data = await academicService.getMBKM();
+        setMbkm(data || []);
+        return true;
+      } catch (err) {
+        console.error("[MBKM Error] Gagal memuat MBKM:", err);
+        if (!options?.silent) {
+          triggerToast({
+            kind: "error",
+            title: "Gagal Memuat Data Magang/MBKM",
+            message: errMsg(
+              err,
+              "Terjadi kendala saat membaca data kegiatan luar prodi dari server.",
+            ),
+          });
+        }
+        return false;
+      }
+    },
+    [triggerToast],
+  );
 
   const handleSaveMbkm = async (m: RiwayatMBKM) => {
     try {
@@ -85,9 +93,11 @@ export function useMagangActions(
     const listToInsert: RiwayatMBKM[] = [];
     const missingStudentsMap = new Map<string, Mahasiswa>();
     const existingNpms = new Set((mahasiswa || []).map((m) => m.npm.trim()));
-    let errors = 0;
+    const rowErrors: string[] = [];
 
-    for (const row of data) {
+    for (let rowIdx = 0; rowIdx < data.length; rowIdx++) {
+      const rowNum = rowIdx + 1;
+      const row = data[rowIdx];
       const nr = Object.fromEntries(
         Object.entries(row).map(([k, v]) => [
           k.trim().toLowerCase(),
@@ -175,8 +185,47 @@ export function useMagangActions(
           nr["instansi"] ||
           "";
 
-      if (!npmVal || !instansiVal || !semesterVal) {
-        errors++;
+      const errs: string[] = [];
+      const npmErr = val(validators.npm(npmVal));
+      if (npmErr) {
+        errs.push(
+          formatImportRowError({
+            rowIndex: rowNum,
+            field: "NPM",
+            message: npmErr,
+          }),
+        );
+      }
+      const instErr = val(
+        validators.nonNumericText(
+          instansiVal,
+          isPenelitian ? "Lab / Unit Penelitian" : "Instansi Magang",
+          true,
+        ),
+      );
+      if (instErr) {
+        errs.push(
+          formatImportRowError({
+            rowIndex: rowNum,
+            field: "Instansi",
+            message: instErr,
+          }),
+        );
+      }
+      const semErr = val(
+        validators.requiredText(semesterVal, "Semester/Periode"),
+      );
+      if (semErr) {
+        errs.push(
+          formatImportRowError({
+            rowIndex: rowNum,
+            field: "Semester",
+            message: semErr,
+          }),
+        );
+      }
+      if (errs.length > 0) {
+        rowErrors.push(...errs);
         continue;
       }
 
@@ -253,12 +302,16 @@ export function useMagangActions(
     }
 
     if (listToInsert.length === 0) {
+      const sample = rowErrors.slice(0, 3).join("; ");
+      const msg = sample
+        ? `Tidak ada data magang valid. ${sample}`
+        : "Tidak ada data magang valid yang dapat diimport.";
       triggerToast({
         kind: "error",
         title: "Import Gagal",
-        message: "Tidak ada data magang valid yang dapat diimport.",
+        message: msg,
       });
-      throw new Error("Import gagal: tidak ada baris data valid.");
+      throw new Error(msg);
     }
 
     try {
@@ -278,12 +331,18 @@ export function useMagangActions(
 
       await academicService.bulkInsertMBKM(listToInsert);
       await refreshMbkm();
+      if (rowErrors.length > 0) {
+        console.warn("[Import Magang] Baris dilewati:", rowErrors);
+      }
       triggerToast({
-        kind: "success",
-        title: "Import Magang Berhasil",
+        kind: rowErrors.length > 0 ? "warning" : "success",
+        title:
+          rowErrors.length > 0
+            ? "Import Magang Berhasil Sebagian"
+            : "Import Magang Berhasil",
         message:
-          errors > 0
-            ? `${listToInsert.length} data berhasil diimport (${missingStudentsMap.size} mahasiswa baru didaftarkan), ${errors} gagal.`
+          rowErrors.length > 0
+            ? `${listToInsert.length} data disimpan (${missingStudentsMap.size} mahasiswa baru didaftarkan), ${rowErrors.length} error dilewati (${rowErrors.slice(0, 2).join(" | ")}).`
             : `Berhasil menambahkan/memperbarui ${listToInsert.length} data magang${missingStudentsMap.size > 0 ? ` (${missingStudentsMap.size} mahasiswa baru didaftarkan)` : ""}.`,
       });
     } catch (err) {

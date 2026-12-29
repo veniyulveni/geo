@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Download, Loader2, FileSpreadsheet } from "lucide-react";
-import { supabase } from "../lib/supabase";
+import { fetchAllRows } from "../lib/academicService";
 
 export interface RawTracerStudyRecord {
   npm_mahasiswa: string;
@@ -81,17 +81,11 @@ export async function exportTracerMultiSheet(
   onError?: (error: Error) => void,
 ): Promise<number> {
   try {
-    const { data, error } = await supabase
-      .from("tracer_study")
-      .select("*, mahasiswa(nama)");
-
-    if (error) {
-      throw new Error(
-        error.message || "Gagal mengambil data tracer study dari database.",
-      );
-    }
-
-    const records = (data as unknown as RawTracerStudyRecord[]) || [];
+    const records = await fetchAllRows<RawTracerStudyRecord>(
+      "tracer_study",
+      "*, mahasiswa(nama)",
+      ["id"],
+    );
     const XLSX = await import("xlsx");
     const workbook = XLSX.utils.book_new();
 

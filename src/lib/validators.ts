@@ -4,6 +4,22 @@
 
 export type Validation = { ok: true } | { ok: false; message: string };
 
+export interface ImportRowError {
+  rowIndex: number; // 1-based data row number
+  field: string;
+  message: string;
+}
+
+export function formatImportRowError(err: ImportRowError): string {
+  return `Baris ${err.rowIndex} · ${err.field}: ${err.message}`;
+}
+
+export function isNumericOnly(value: string): boolean {
+  const v = value.trim();
+  if (!v) return false;
+  return /^[\d\s.,+-]+$/.test(v) && /\d/.test(v);
+}
+
 const THIS_YEAR = new Date().getFullYear();
 
 export const validators = {
@@ -26,11 +42,60 @@ export const validators = {
   nama: (value: string): Validation => {
     const v = (value || "").trim();
     if (!v) return { ok: false, message: "Nama tidak boleh kosong." };
+    if (isNumericOnly(v))
+      return { ok: false, message: "Nama tidak boleh berupa angka murni." };
     if (v.length > 120)
       return {
         ok: false,
         message: "Nama terlalu panjang (maks 120 karakter).",
       };
+    return { ok: true };
+  },
+
+  requiredText: (value: string, label = "Kolom"): Validation => {
+    const v = (value || "").trim();
+    if (!v) return { ok: false, message: `${label} tidak boleh kosong.` };
+    return { ok: true };
+  },
+
+  nonNumericText: (
+    value: string,
+    label = "Kolom",
+    required = false,
+  ): Validation => {
+    const v = (value || "").trim();
+    if (!v) {
+      return required
+        ? { ok: false, message: `${label} tidak boleh kosong.` }
+        : { ok: true };
+    }
+    if (isNumericOnly(v)) {
+      return {
+        ok: false,
+        message: `${label} tidak boleh berupa angka murni.`,
+      };
+    }
+    return { ok: true };
+  },
+
+  tahun: (
+    value: number | string | undefined,
+    label = "Tahun",
+    minYear = 1990,
+  ): Validation => {
+    if (value === undefined || value === null || String(value).trim() === "") {
+      return { ok: false, message: `${label} tidak boleh kosong.` };
+    }
+    const raw = Number(value);
+    if (!Number.isInteger(raw)) {
+      return { ok: false, message: `${label} harus berupa tahun 4 digit.` };
+    }
+    if (raw < minYear || raw > THIS_YEAR + 2) {
+      return {
+        ok: false,
+        message: `${label} harus antara ${minYear} dan ${THIS_YEAR + 2}.`,
+      };
+    }
     return { ok: true };
   },
 
@@ -78,8 +143,8 @@ export const validators = {
   },
 
   juaraKe: (value: number): Validation => {
-    if (!value || value < 1)
-      return { ok: false, message: "Juara ke harus ≥ 1." };
+    if (!Number.isInteger(value) || value < 1)
+      return { ok: false, message: "Juara ke harus bilangan bulat ≥ 1." };
     return { ok: true };
   },
 

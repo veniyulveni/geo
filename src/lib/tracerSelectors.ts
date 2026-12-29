@@ -100,3 +100,10 @@ export function filterAlumniByQuery(
     );
   });
 }
+
+export function getTracerMainLabel(a: TracerStudy): string {
+  if (a.status_lulusan === "Bekerja") return a.instansi_pekerjaan || "-";
+  if (a.status_lulusan === "Studi Lanjut") return a.universitas_tujuan || "-";
+  if (a.status_lulusan === "Wiraswasta") return a.bidang_usaha || "-";
+  return "Belum bekerja";
+}

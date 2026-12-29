@@ -41,6 +41,7 @@ import {
   Tooltip,
   Cell,
 } from "recharts";
+import { validators, val, JENIS_TINGKAT_PRESTASI } from "../lib/validators";
 import { ToastOptions } from "./Toast";
 import { SkeletonTable, SkeletonCard } from "./Skeleton";
 import ComboboxMahasiswa from "./ComboboxMahasiswa";
@@ -225,15 +226,50 @@ export default function PrestasiTab({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Validasi client sederhana: nama kompetisi wajib & juara_ke ≥ 1
-    if (!form.nama_kompetisi || form.juara_ke < 1) {
-      if (triggerToast) {
-        triggerToast({
-          kind: "error",
-          title: "Validasi Gagal",
-          message: "Nama kompetisi harus diisi dan juara ke minimal 1.",
-        });
+    const errs: string[] = [];
+    const kompErr = val(
+      validators.nonNumericText(form.nama_kompetisi, "Nama kompetisi", true),
+    );
+    if (kompErr) errs.push(kompErr);
+
+    const npmTrim = (form.npm_mahasiswa || "").trim();
+    const namaTrim = (form.nama_mahasiswa || "").trim();
+    if (!npmTrim && !namaTrim) {
+      errs.push("NPM atau nama mahasiswa wajib diisi.");
+    } else {
+      if (npmTrim) {
+        const npmErr = val(validators.npm(npmTrim));
+        if (npmErr) errs.push(npmErr);
       }
+      if (namaTrim) {
+        const namaErr = val(
+          validators.nonNumericText(namaTrim, "Nama mahasiswa"),
+        );
+        if (namaErr) errs.push(namaErr);
+      }
+    }
+
+    const tingkatErr = val(
+      validators.enum(form.tingkat, JENIS_TINGKAT_PRESTASI, "Tingkat"),
+    );
+    if (tingkatErr) errs.push(tingkatErr);
+
+    const juaraErr = val(validators.juaraKe(form.juara_ke));
+    if (juaraErr) errs.push(juaraErr);
+
+    if (form.tahun_kegiatan !== undefined && form.tahun_kegiatan !== null) {
+      const thnErr = val(
+        validators.tahun(form.tahun_kegiatan, "Tahun kegiatan"),
+      );
+      if (thnErr) errs.push(thnErr);
+    }
+
+    if (errs.length > 0) {
+      triggerToast?.({
+        kind: "error",
+        title: "Validasi Gagal",
+        message: errs[0],
+      });
       return;
     }
 

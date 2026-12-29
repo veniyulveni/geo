@@ -160,7 +160,7 @@ describe("getImportSummary", () => {
     const rows = validateAndNormalizeRows(
       [
         {
-          NPM: "111",
+          NPM: "140710220001",
           "Tahun Lulus": 2024,
           Status: "Bekerja",
           "Masa Tunggu": "2",
